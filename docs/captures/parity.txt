@@ -24,8 +24,8 @@ opena2a-parity harness
 [OK]   secure-dirty-skill × opena2a: 4 must-match fields equal apart from object key order
 [OK]   secure-dirty-skill: hma, opena2a agree on every must-match field their goldens carry
 [SKIP] secure-dirty-skill × ai-trust: ai-trust check takes a package name, not a directory. Dir-scan fixtures are HMA/opena2a-only. Three-way parity lands with check-* fixtures.
-[OK]   secure-empty-dir × hma: 4 must-match fields equal apart from object key order
-[OK]   secure-empty-dir × opena2a: 4 must-match fields equal apart from object key order
+[OK]   secure-empty-dir × hma: 3 must-match fields equal apart from object key order
+[OK]   secure-empty-dir × opena2a: 3 must-match fields equal apart from object key order
 [OK]   secure-empty-dir: hma, opena2a agree on every must-match field their goldens carry
 [SKIP] secure-empty-dir × ai-trust: ai-trust check takes a package name, not a directory. Dir-scan fixtures are HMA/opena2a-only. See secure-dirty-skill for the established pattern.
 
