@@ -25,6 +25,20 @@
   value, a map that names a key not listed under `must_match` or a CLI not listed under
   `participants` fails the fixture before any CLI runs, and a mapped path that CLI's golden does not
   carry fails it too
+- `parts` — optional, a mapping from a part of a package's standing to the `must_match` keys that
+  read it. The parts are `package_assessment` (what a scan of the package found: trust level,
+  verdict, scan status), `did_status` (whether the DID the package is registered under is active
+  or deactivated) and `proof_availability` (whether a proof for it can be fetched). They are
+  measured apart, so one does not stand for another: a package can hold verdict `passed` while its
+  DID is deactivated and its proof lookup answers 410. For a fixture with the block, each leg that
+  passes prints one line under its `[OK]` line for each part it compared, with the values the CLI
+  printed, so a DID's status is shown apart from the package's verdict, and each part it compared
+  no key of is named after `not compared:` on the leg's line; the line that says the CLIs agree
+  names each part no golden carries a key of. A part left out or left empty is one no key reads.
+  The fixture fails before any CLI runs for a part of another name, a key not listed under
+  `must_match`, a key listed under two parts and a `must_match` key listed under none. A
+  `kind: package-name` fixture that compares a package's `verdict` or `trustLevel` carries the
+  block (`test/parts.test.ts` checks the committed ones)
 - `normalize` — rules applied to CLI output before diffing (timestamps, absolute paths, tmp dirs).
   A rule is `strip_key` with a `path`, or `replace_regex` with a `pattern` (a regular expression,
   where every `{FIXTURE_INPUT_DIR}` stands for the fixture's input directory, matched literally; a

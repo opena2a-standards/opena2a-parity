@@ -31,6 +31,15 @@ opena2a-parity harness
 
 The harness checks that the three CLIs, given the same input, hold identical values on each fixture's contract-tracked fields: the keys its `contract.yaml` lists under `must_match`.
 
+An `[OK]` line says that the CLIs agree on those fields, not that the package is sound. For a fixture whose contract has a `parts` block, each passed leg prints the package assessment (trust level, verdict, scan status), the status of the package's DID and the availability of its proof on a line each, and names the ones no key reads after `not compared:`, so a passed package verdict is not read as an identity that can be verified:
+
+```
+[OK]   check-registered-ai × hma: 5 must-match fields equal apart from object key order; not compared: DID status, proof availability (read by no must-match key its golden carries; a result for another part does not stand for them)
+  package assessment (of the package alone, not of its DID or of a proof for it): trustLevel=3, name="@modelcontextprotocol/server-filesystem", verdict="passed", packageType="mcp_server", scanStatus="warnings"
+```
+
+The linked full output was captured before the harness printed these parts.
+
 It exits 0 when every fixture passes, 1 when any fails, and 2 when `HMA_BIN`, `OPENA2A_BIN` or `AI_TRUST_BIN` is unset or empty or when `fixtures/` is absent, is not a directory or holds no directory. A directory under `fixtures/` with no `contract.yaml` is run and fails with `[<name>] missing contract.yaml`. Started by any path, including through a symbolic link or from a directory whose name holds a space, the harness prints the `opena2a-parity harness` header first and never exits 0 without it.
 
 A variable that holds only white space counts as unset. `PARITY_PROBE_BACKOFF_MS`, the wait in milliseconds before a transient probe failure is retried, takes its default of 1500 when unset, empty or white space only; any value other than a whole number from 0 to 9007199254740991 (`Number.MAX_SAFE_INTEGER`) exits 2 with `env var PARITY_PROBE_BACKOFF_MS must be a whole number of milliseconds from 0 to 9007199254740991` on stderr and no fixture run. An argument other than `--help`, `-h` and `--version` also exits 2, with `unexpected argument: <argument>` on stderr and no fixture run.
