@@ -22,12 +22,22 @@ What `npm run parity` prints, trimmed ([full output](docs/captures/parity.txt)):
 opena2a-parity harness
   fixtures dir: /home/runner/work/opena2a-parity/opena2a-parity/fixtures
   drift mode:   off
+  hackmyagent:  hackmyagent 0.33.2, from HMA_BIN="node /path/to/hackmyagent/dist/cli.js"
+  opena2a:      opena2a 0.10.13, from OPENA2A_BIN="node /path/to/opena2a/packages/cli/dist/index.js"
+  ai-trust:     ai-trust 0.7.6, from AI_TRUST_BIN="node /path/to/ai-trust/dist/index.js"
 [OK]   check-not-found × hma: 3 must-match fields equal apart from object key order
 [OK]   check-not-found × ai-trust: 3 must-match fields equal apart from object key order
 [OK]   check-not-found × opena2a: 3 must-match fields equal apart from object key order
 [OK]   check-not-found: hma, ai-trust, opena2a agree on every must-match field their goldens carry
 ...
 ```
+
+`opena2a check` starts `hackmyagent` by name, and runs `npx hackmyagent` when `PATH` has none. The harness therefore starts every CLI with the `HMA_BIN` command first on `PATH` under the name `hackmyagent`, so `opena2a check` runs that command and does not fall back to `npx`. This holds for `OPENA2A_BIN="opena2a"` too.
+
+- The header lines `hackmyagent:`, `opena2a:` and `ai-trust:` print what each command answers to `--version`; `hackmyagent` is asked by name through that `PATH`.
+- If another `hackmyagent` is installed on `PATH`, a `passed over:` header line names it. A difference between that copy and the `HMA_BIN` build does not show in the results; to test that copy, set `HMA_BIN="hackmyagent"`.
+- A command that puts its own directories before that `PATH` can still find another copy: `OPENA2A_BIN="npx opena2a-cli@<version>"` runs the `hackmyagent` installed with that package.
+- `opena2a scan` and `opena2a scan-soul` use the `hackmyagent` package `opena2a` depends on, from its own `node_modules`. `HMA_BIN` does not change which one that is, and the header does not print its version.
 
 The harness checks that the three CLIs, given the same input, hold identical values on each fixture's contract-tracked fields: the keys its `contract.yaml` lists under `must_match`.
 
@@ -38,7 +48,7 @@ An `[OK]` line says that the CLIs agree on those fields, not that the package is
   package assessment (of the package alone, not of its DID or of a proof for it): trustLevel=3, name="@modelcontextprotocol/server-filesystem", verdict="passed", packageType="mcp_server", scanStatus="warnings"
 ```
 
-The linked full output was captured before the harness printed these parts.
+The linked full output was captured before the harness printed these parts and the three version lines.
 
 It exits 0 when every fixture passes, 1 when any fails, and 2 when `HMA_BIN`, `OPENA2A_BIN` or `AI_TRUST_BIN` is unset or empty or when `fixtures/` is absent, is not a directory or holds no directory. A directory under `fixtures/` with no `contract.yaml` is run and fails with `[<name>] missing contract.yaml`. Started by any path, including through a symbolic link or from a directory whose name holds a space, the harness prints the `opena2a-parity harness` header first and never exits 0 without it.
 
