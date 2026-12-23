@@ -1,7 +1,8 @@
 #!/usr/bin/env -S node --experimental-strip-types
 import { execSync } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, lstatSync, statSync, realpathSync, type Stats } from "node:fs";
-import { resolve, join, dirname } from "node:path";
+import { accessSync, constants, readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, lstatSync, statSync, realpathSync, type Stats } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, join, delimiter, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { parse as parseYaml } from "yaml";
@@ -146,6 +147,13 @@ environment variables:
   OPENA2A_BIN    command that runs opena2a, e.g. "node /path/to/opena2a/packages/cli/dist/index.js"
   AI_TRUST_BIN   command that runs ai-trust, e.g. "node /path/to/ai-trust/dist/index.js"
                  Each is a shell command string; the fixture's command line is built around it.
+                 The CLIs are started with the HMA_BIN command first on PATH under the name
+                 hackmyagent, so opena2a check, which starts hackmyagent by that name, runs it
+                 instead of an installed copy or npx. opena2a scan and scan-soul use the hackmyagent
+                 package opena2a depends on, which HMA_BIN does not change. A command that puts its
+                 own directories before that PATH, as npx does, can still find another copy. The
+                 header prints each command's --version and names an installed hackmyagent that is
+                 passed over.
   INTENTIONAL_DRIFT=1
                  Drift mode, which npm run parity:drift-demo sets: "+drift-demo" is appended to the
                  platform value of each opena2a capture that has one, so the gate is expected to fail.
@@ -191,6 +199,49 @@ function runCli(invocation: string, positionalArg: string | null): { exitCode: n
     const e = err as { status?: number; stdout?: string; stderr?: string };
     return { exitCode: e.status ?? 1, stdout: e.stdout ?? "", stderr: e.stderr ?? "" };
   }
+}
+
+// The name opena2a starts hackmyagent by when it delegates check to it.
+const HMA_COMMAND = "hackmyagent";
+
+// opena2a check looks hackmyagent up on PATH and, when it is not there, runs `npx hackmyagent`, which
+// installs a published release: the opena2a leg then failed, or compared a hackmyagent nobody asked for,
+// whatever HMA_BIN held. This writes an executable named hackmyagent that runs the HMA_BIN command into a new
+// directory, which main() puts first on the PATH every CLI is started with. The launcher itself runs
+// HMA_BIN on the PATH the harness was given: HMA_BIN="hackmyagent" then names the installed copy, not the
+// launcher again. Only hackmyagent has a launcher, so OPENA2A_BIN="opena2a" starts the installed opena2a
+// directly, with the launcher still first on its PATH. HMA_BIN is a shell command string, so it is
+// written into the script as it is and not after exec, which takes no variable assignment.
+export function writeHmaLauncher(hmaBin: string, originalPath: string): string {
+  const dir = mkdtempSync(join(resolve(tmpdir()), "opena2a-parity-bin-"));
+  const quotedPath = `'${originalPath.replaceAll("'", `'\\''`)}'`;
+  writeFileSync(join(dir, HMA_COMMAND), `#!/bin/sh\nPATH=${quotedPath}\nexport PATH\n${hmaBin} "$@"\n`, { mode: 0o755 });
+  return dir;
+}
+
+// The hackmyagent on the PATH the harness was given that a CLI would have started without the launcher,
+// or undefined when there is none or HMA_BIN itself starts it. main() names it in the header: a run in
+// which it differs from HMA_BIN no longer fails for that, so the reader is told it took no part.
+export function passedOverHma(hmaBin: string, originalPath: string): string | undefined {
+  const found = originalPath
+    .split(delimiter)
+    .map((dir) => resolve(dir, HMA_COMMAND))
+    .find((file) => {
+      try {
+        accessSync(file, constants.X_OK);
+        return statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+  return found !== undefined && [HMA_COMMAND, found].includes(hmaBin.split(/\s/)[0]) ? undefined : found;
+}
+
+// What a command prints for --version, for the header: the first line on stdout, or why there is none.
+function reportedVersion(command: string): string {
+  const { exitCode, stdout } = runCli(`${command} --version`, null);
+  const line = stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "");
+  return exitCode === 0 && line !== undefined ? line.slice(0, 100) : `no version (--version exited ${exitCode})`;
 }
 
 // A command that could not start: sh's exit 126 (found but cannot be executed) or 127 (not found), or
@@ -1668,6 +1719,18 @@ function main() {
     console.error("no fixtures found");
     process.exit(2);
   }
+
+  const originalPath = process.env.PATH ?? "";
+  const launcherDir = writeHmaLauncher(bins.hma, originalPath);
+  process.on("exit", () => rmSync(launcherDir, { recursive: true, force: true }));
+  process.env.PATH = originalPath === "" ? launcherDir : `${launcherDir}${delimiter}${originalPath}`;
+
+  // hackmyagent is asked by name, through PATH, as a CLI that delegates to it starts it.
+  console.log(`  hackmyagent:  ${reportedVersion(HMA_COMMAND)}, from HMA_BIN="${bins.hma}"`);
+  console.log(`  opena2a:      ${reportedVersion(bins.opena2a)}, from OPENA2A_BIN="${bins.opena2a}"`);
+  console.log(`  ai-trust:     ${reportedVersion(bins["ai-trust"])}, from AI_TRUST_BIN="${bins["ai-trust"]}"`);
+  const passedOver = passedOverHma(bins.hma, originalPath);
+  if (passedOver !== undefined) console.log(`  passed over:  ${passedOver} is on PATH; the HMA_BIN command is placed before it`);
 
   const failedFixtures = runFixtures(fixtures, bins);
 
