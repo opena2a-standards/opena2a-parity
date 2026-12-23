@@ -29,8 +29,25 @@ type FixtureContract = {
   may_differ: { path: string; reason: string }[];
   // Where a participant carries a must_match key when not at the key itself (pathsProblems).
   paths?: Partial<Record<CLI, KeyPaths>>;
+  // Which part of a package's standing each must_match key reads (partsProblems).
+  parts?: Partial<Record<PartName, string[]>>;
   normalize: { kind: "strip_key" | "replace_regex"; path?: string; pattern?: string; replacement?: string }[];
 };
+
+// The three things a registry lookup can say about a package, which are measured apart: what a scan of
+// the package found (trust level, verdict, scan status), whether the DID the package is registered under
+// is active or deactivated, and whether a proof for it can be fetched. A package whose DID was
+// deactivated, and whose proof lookup answered 410, still held verdict "passed" and trust level 3 in all
+// three CLIs, and the leg lines read "[OK] ... 5 must-match fields equal" with nothing to say that the
+// five fields were of the first kind only. A contract's parts block names the part each must_match key
+// reads, and the report prints each part on a line of its own and names a part no key reads as not compared.
+export const PARTS = {
+  package_assessment: "package assessment",
+  did_status: "DID status",
+  proof_availability: "proof availability",
+} as const;
+export type PartName = keyof typeof PARTS;
+const PART_NAMES = Object.keys(PARTS) as PartName[];
 
 type ProbeResult = {
   cli: CLI;
@@ -118,6 +135,11 @@ export const USAGE = `usage: npm run parity [-- --help | --version]
 Runs each fixture under fixtures/ against the three CLIs and compares the keys its contract.yaml
 lists under must_match: each CLI's output with that CLI's golden, then the CLIs with each other.
 Captures are written under actual/<fixture>/<cli>.json.
+
+An [OK] line says the CLIs agree on those keys. For a fixture whose contract has a parts block, each
+passed leg prints the package assessment, the status of the package's DID and the availability of its
+proof on a line each, and names after "not compared:" the ones no must_match key reads: a passed
+package verdict does not say the DID is active or that a proof can be fetched.
 
 environment variables:
   HMA_BIN        command that runs hackmyagent, e.g. "node /path/to/hackmyagent/dist/cli.js"
@@ -464,6 +486,104 @@ export function pathsProblems(contract: Pick<FixtureContract, "participants" | "
     }
   }
   return problems;
+}
+
+// parts says which part of a package's standing each must_match key reads:
+// { package_assessment: [keys], did_status: [keys], proof_availability: [keys] }, a part left out or left
+// empty being one no key reads. The report reads it, so an entry it cannot place fails the contract
+// before any CLI runs: a part of another name, a key that is not listed under must_match (no comparison
+// reads it), a key listed under two parts, and a must_match key listed under none, which the report
+// would otherwise have to guess a part for. One line per offending entry.
+export function partsProblems(contract: Pick<FixtureContract, "must_match" | "parts">): string[] {
+  const parts: unknown = contract.parts;
+  if (parts === undefined) return [];
+  const names = PART_NAMES.join(", ");
+  if (parts === null || typeof parts !== "object" || Array.isArray(parts)) {
+    return [`parts is not a mapping from a part (${names}) to the must_match keys that read it`];
+  }
+  // Key strings only, as mayDifferProblems reads them: mustMatchProblems names every other entry.
+  const mustMatch = (Array.isArray(contract.must_match) ? contract.must_match : []).filter((key: unknown) => typeof key === "string");
+  const listed = new Set(mustMatch.map(canonicalPath));
+  const partOf = new Map<string, string>();
+  const problems: string[] = [];
+  for (const [part, keys] of Object.entries(parts)) {
+    const name = `parts entry ${part}`;
+    if (!Object.hasOwn(PARTS, part)) {
+      problems.push(`${name} is not one of ${names}`);
+      continue;
+    }
+    if (keys == null) continue; // a part written with no key is one no key reads
+    if (!Array.isArray(keys)) {
+      problems.push(`${name} is not a list of must_match keys: ${formatEntry(keys)}`);
+      continue;
+    }
+    keys.forEach((key: unknown, i) => {
+      if (typeof key !== "string") {
+        problems.push(`${name} entry ${i + 1} is not a key string: ${formatEntry(key)}`);
+        return;
+      }
+      const canonical = canonicalPath(key);
+      if (!listed.has(canonical)) {
+        problems.push(`${name} lists ${key}, which is not listed under must_match, so no comparison reads it; list only must_match keys`);
+      }
+      const earlier = partOf.get(canonical);
+      if (earlier === undefined) partOf.set(canonical, part);
+      else problems.push(`${name} lists ${key}, which parts entry ${earlier} already lists; list each must_match key under one part`);
+    });
+  }
+  for (const key of mustMatch) {
+    if (!partOf.has(canonicalPath(key))) {
+      problems.push(`parts lists must_match key ${key} under no part; list it under one of ${names}`);
+    }
+  }
+  return problems;
+}
+
+// How many characters of a value a part's line quotes; a longer one is cut there.
+const PART_VALUE_LENGTH = 80;
+
+// The must_match keys of one part that a leg compared: those its golden carries, read where the
+// participant carries them. A key the golden omits is absence on both sides, which compares nothing.
+function comparedPartKeys(keys: string[] | undefined | null, mustMatch: string[], golden: unknown, keyPaths?: KeyPaths): string[] {
+  const wanted = new Set((keys ?? []).map(canonicalPath));
+  return mustMatch.filter((key) => wanted.has(canonicalPath(key)) && getPath(golden, keyPath(key, keyPaths)) !== undefined);
+}
+
+// What a contract's parts block adds to the report of legs that passed. `lines` holds one line for each
+// part a leg compared, with the value the CLI printed for each of its keys, so a DID's status is printed
+// apart from the package's verdict and never as part of it; the package assessment's line says that it
+// is of the package alone. It is filled for one leg only: several legs hold the same values, which the
+// line for each has printed. `notCompared` is the entry for the "not compared" suffix that names every
+// part none of the legs compared, or undefined when each part was compared, so a passed line for a
+// package says which of the three it does not cover. Both are empty for a contract without the block.
+export function partsReport(
+  parts: FixtureContract["parts"],
+  mustMatch: string[],
+  legs: { golden: unknown; actual?: unknown; keyPaths?: KeyPaths }[],
+): { lines: string[]; notCompared: string | undefined } {
+  if (parts == null) return { lines: [], notCompared: undefined };
+  const lines: string[] = [];
+  const uncompared: string[] = [];
+  for (const part of PART_NAMES) {
+    const compared = legs.map((leg) => comparedPartKeys(parts[part], mustMatch, leg.golden, leg.keyPaths));
+    if (compared.every((keys) => keys.length === 0)) {
+      uncompared.push(PARTS[part]);
+      continue;
+    }
+    if (legs.length !== 1) continue;
+    const [{ actual, keyPaths }] = legs;
+    const values = compared[0].map((key) => {
+      const value = canonicalJson(getPath(actual, keyPath(key, keyPaths))) ?? "undefined";
+      return `${readLabel(key, keyPaths)}=${value.length > PART_VALUE_LENGTH ? `${value.slice(0, PART_VALUE_LENGTH)}…` : value}`;
+    });
+    const scope = part === "package_assessment" ? " (of the package alone, not of its DID or of a proof for it)" : "";
+    lines.push(`  ${PARTS[part]}${scope}: ${values.join(", ")}`);
+  }
+  const notCompared =
+    uncompared.length > 0
+      ? `${uncompared.join(", ")} (read by no must-match key${legs.length === 1 ? " its golden carries" : ""}; a result for another part does not stand for ${uncompared.length === 1 ? "it" : "them"})`
+      : undefined;
+  return { lines, notCompared };
 }
 
 // The checks below cover the fields runFixture reads as the types FixtureContract gives them. A
@@ -1172,6 +1292,7 @@ export function runFixture(
     ...mustMatchProblems(contract),
     ...mayDifferProblems(contract),
     ...pathsProblems(contract),
+    ...partsProblems(contract),
     ...normalizeProblems(contract, fixtureInputDir),
   ];
   if (contractProblems.length > 0) {
@@ -1381,9 +1502,13 @@ export function runFixture(
       // may carry it: the keyless leg's line then calls every must-match key "not in its golden",
       // including one that no golden that was read carries.
       const keylessGolden = keyless.includes(cli);
+      // A contract with a parts block also names each part this leg compared no key of, and prints each
+      // part it did compare on a line of its own under the leg's line.
+      const legParts = partsReport(contract.parts, mustMatch, [{ golden, actual, keyPaths }]);
       const uncompared = [
         ...(keylessGolden ? [`${mustMatch.join(", ")} (not in its golden)`] : []),
         ...(unresolved.length > 0 ? [`${unresolved.join(", ")} (in no golden)`] : []),
+        ...(legParts.notCompared !== undefined ? [legParts.notCompared] : []),
       ];
       const notCompared = uncompared.length > 0 ? `; not compared: ${uncompared.join("; ")}` : "";
       // A leg that compared no field has nothing to call equal, so it does not print [OK].
@@ -1392,6 +1517,7 @@ export function runFixture(
       } else {
         console.log(`[OK]   ${fixtureName} × ${cli}: ${mustMatch.length} must-match fields equal apart from object key order${notCompared}`);
       }
+      for (const line of legParts.lines) console.log(line);
     }
   }
 
@@ -1407,7 +1533,11 @@ export function runFixture(
       console.error(`  wrong; if the CLIs differ on purpose, move the key from must_match to may_differ, with the reason (README.md "Contract model").`);
       failures += crossDiffs.length;
     } else if (failures === 0 && legs.length > 1) {
-      console.log(`[OK]   ${fixtureName}: ${legs.map((leg) => leg.cli).join(", ")} agree on every must-match field their goldens carry`);
+      // A part no CLI's golden carries a key of is named here too, so the line that says the CLIs agree
+      // does not read as agreement on a DID's status or a proof where neither was compared.
+      const { notCompared } = partsReport(contract.parts, mustMatch, legs);
+      const suffix = notCompared !== undefined ? `; not compared: ${notCompared}` : "";
+      console.log(`[OK]   ${fixtureName}: ${legs.map((leg) => leg.cli).join(", ")} agree on every must-match field their goldens carry${suffix}`);
     }
   } catch (err) {
     if (!(err instanceof RangeError)) throw err;

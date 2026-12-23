@@ -40,6 +40,26 @@ must_match:
   # left it out of that output (ai-trust#61) and its golden omitted the key.
   - scanStatus
 
+# Which part of the package's standing each must_match key reads. All five read
+# the package assessment: what the Registry's scan of the package found. None
+# reads the status of the DID the package is registered under, or whether a
+# proof for it can be fetched, because no CLI's `check` JSON output carries
+# either. The two are measured apart from the scan: a package can hold
+# verdict "passed" at trust level 3 while its DID is deactivated and its proof
+# lookup answers 410. So the harness prints the package assessment on a line of
+# its own and names DID status and proof availability as not compared on every
+# passed line of this fixture. When the CLIs print them, list their keys under
+# must_match and under the part each reads (docs/contract-model.md).
+parts:
+  package_assessment:
+    - trustLevel
+    - name
+    - verdict
+    - packageType
+    - scanStatus
+  did_status: []
+  proof_availability: []
+
 may_differ:
   - path: trustScore
     reason: "Registry may tick 0.01 between back-to-back queries as new scans land; compare coarse level, not score."
