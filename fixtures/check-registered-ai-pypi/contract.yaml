@@ -73,6 +73,8 @@ may_differ:
     reason: "Updated on every new community scan; not a trust-level determinant."
   - path: source
     reason: "hma emits 'source: registry' on --no-scan; ai-trust >=0.7.6 emits 'source: registry' in the curated shape."
+  - path: ecosystem
+    reason: "ai-trust names the ecosystem the package was looked up in; hma and opena2a do not emit it for a package the Registry holds."
   - path: found
     reason: "Both compute this client-side; deterministic, but not part of this contract."
   - path: dependencies

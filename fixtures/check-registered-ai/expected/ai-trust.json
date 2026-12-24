@@ -1,10 +1,16 @@
 {
+  "ecosystem": "npm",
   "found": true,
   "name": "@modelcontextprotocol/server-filesystem",
   "packageType": "mcp_server",
   "scanStatus": "warnings",
+  "securityProfile": {
+    "criticalCount": 0,
+    "highCount": 1,
+    "knownCves": []
+  },
   "source": "registry",
   "trustLevel": 3,
-  "trustScore": 0.824,
+  "trustScore": 0.7866666666666666,
   "verdict": "passed"
 }
