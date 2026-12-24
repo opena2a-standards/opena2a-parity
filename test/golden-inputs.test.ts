@@ -261,3 +261,19 @@ test(
     );
   },
 );
+
+// A package fixture's ai-trust golden names the ecosystem the package was looked up in: "pypi" for a
+// pip: or pypi: target, "npm" for any other. ecosystem is a must-match key of check-not-found alone, so
+// on the other package fixtures the harness passes a golden without it, though ai-trust prints it (#113).
+test("every package fixture's ai-trust golden names the ecosystem of the package its contract looks up", () => {
+  const expected: Record<string, string> = {};
+  const recorded: Record<string, unknown> = {};
+  for (const name of fixtureNames(fixturesDir)) {
+    const contract = parseYaml(readFileSync(join(fixturesDir, name, "contract.yaml"), "utf8")) as { kind?: string; package?: string; participants?: string[] };
+    if (contract.kind !== "package-name" || !contract.participants?.includes("ai-trust")) continue;
+    expected[name] = /^(?:pip|pypi):/.test(contract.package ?? "") ? "pypi" : "npm";
+    recorded[name] = JSON.parse(readFileSync(join(fixturesDir, name, "expected", "ai-trust.json"), "utf8")).ecosystem;
+  }
+  assert.ok(new Set(Object.values(expected)).size === 2, "expected an npm and a PyPI package fixture with an ai-trust golden");
+  assert.deepEqual(recorded, expected, "Re-capture the golden from actual/<fixture>/ai-trust.json (docs/re-baselining-goldens.md).");
+});

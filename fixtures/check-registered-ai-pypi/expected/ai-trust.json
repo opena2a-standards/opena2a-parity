@@ -1,4 +1,5 @@
 {
+  "ecosystem": "pypi",
   "found": true,
   "name": "anthropic",
   "packageType": "ai_tool",
